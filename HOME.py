@@ -29,8 +29,6 @@ if selected_page == "HOME":
     pass
 elif selected_page == "TRANSLATE":
     st.switch_page("pages/TRANSLATE.py")
-elif selected_page == "VERIFY":
-    st.switch_page("pages/VERIFY.py")
 
 # --- LOGO-TITLE ---
 col1,col2,col3 = st.columns([1,2,1])
@@ -57,15 +55,6 @@ with col2:
             st.session_state.selected_page = "TRANSLATE"
             selected_page = "TRANSLATE"
             st.switch_page("pages/TRANSLATE.py")
-        
-    with st.expander("**VERIFY**"):
-        st.subheader("Translation Assessment")
-        st.info("Verify translation quality")
-
-        if st.button(label="VERIFY", key="verify_explore"):
-            st.session_state.selected_page = "VERIFY"
-            selected_page = "VERIFY"
-            st.switch_page("pages/VERIFY.py")
 
 # --- FOOTER ---
 st.markdown("#")

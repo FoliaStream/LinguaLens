@@ -27,3 +27,6 @@ elif selected_page == "TRANSLATE":
 elif selected_page == "VERIFY":
     pass
 
+
+
+

@@ -1,5 +1,6 @@
-import streamlit as st
 import os
+import streamlit as st
+
 
 def setup_sidebar(pages, main_page):
     with st.sidebar:
@@ -22,3 +23,4 @@ def setup_sidebar(pages, main_page):
                 st.rerun()
 
     return st.session_state.selected_page
+
