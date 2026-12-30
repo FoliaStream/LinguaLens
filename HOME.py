@@ -66,7 +66,7 @@ with col1:
     st.caption("📩 foliastream+lingualens@gmail.com")
 with col2:
     st.markdown("**Link**")
-    st.caption("🌐 https://lingualens.streamlit.app")
+    st.caption("🌐 https://lingualenss.streamlit.app")
 with col3:
     st.markdown("**GitHub**")
-    st.caption("</>  https://github.com/FoliaStream/LingaLens")
+    st.caption("</>  https://github.com/FoliaStream/LinguaLens")
