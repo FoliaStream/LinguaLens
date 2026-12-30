@@ -281,6 +281,32 @@ PARALLEL = 4                # translation requests running at the same time
 ADD_THRESHOLD = 0.2        # a selected language that is in fewer than 20% of the pieces of text counts as "not in the document"
 
 
+def _values(text):
+    """Numbers, dates and codes' digits in a text (a list number like "2." in front of a heading does not count)."""
+    text = " ".join(re.sub(r"^\s*\d+\.\s+", "", l) for l in text.split("\n"))
+    return set(re.findall(r"\d+(?:[.,\-]\d+)*", text))
+
+
+def _protect_values(infos, texts):
+    """Deleting a language must never delete information. If a number, date or code would disappear from a piece
+    of text, the whole piece stays as it is. Returns how many pieces were kept for this reason."""
+    def kept(i):
+        return "\n".join(l for l in infos[i]["lines"] if l is not None)
+
+    remaining = [kept(i) for i in range(len(texts))]
+    protected = 0
+    for i, src in enumerate(texts):
+        lost = _values(src) - _values(remaining[i])
+        # a model or product code (letters + digits) may also be in the translation right next to this piece
+        around = " ".join(remaining[max(0, i - 1):i] + remaining[i + 1:i + 2])
+        codes = {v for w in re.findall(r"\b[A-Z]+\d+\b", src) if w in around for v in _values(w)}
+        if lost - codes:
+            infos[i]["lines"] = src.split("\n")
+            infos[i]["pending"] = []
+            protected += 1
+    return protected
+
+
 def plan(client, params, texts, usage, neighbours=False):
     """Applies the selection to a list of texts (pieces of a document).
     neighbours=True (Word and text files): a language that sits in one of the two paragraphs before or after is
@@ -317,6 +343,11 @@ def plan(client, params, texts, usage, neighbours=False):
                     failed += 1                               # the AI changed more than a deletion: keep the line
         if failed:
             notes.append(f"{failed} mixed lines could not be split safely and were left as they are.")
+
+    protected = _protect_values(infos, texts)
+    if protected:
+        notes.insert(0, f"{protected} pieces were NOT deleted because numbers, dates or codes would have been lost. "
+                        "Please edit them by hand.")
 
     # 2. languages that are selected but not in the document: the only thing that is translated
     letters = [inf for inf in infos if inf["found"]]

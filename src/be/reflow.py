@@ -4,6 +4,7 @@ Original lines that are kept are never redrawn. Added lines go under their sourc
 Only a block whose original lines changed (something deleted or edited) is erased and written again.
 """
 import io
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -23,6 +24,11 @@ def added_lines(old: str, new: str):
         elif line.strip():
             extra.append(line.strip())
     return None if rest else extra
+
+
+def unwrap(text):
+    """Joins lines that were only broken because the original box was narrow, so the text can flow again."""
+    return re.sub(r"\n(?=[a-zà-ỹđ]|\d+\))", " ", text)
 
 
 def ink_mask(img: Image.Image) -> np.ndarray:
@@ -200,7 +206,7 @@ def render_picture(orig: Image.Image, blocks, target) -> Image.Image:
         bg = image_engine._background(arr, x0, y0, x1, y1)
         fg = image_engine._foreground(arr, x0, y0, x1, y1, bg)
         extra = added_lines(b["text"], b["translation"])
-        text = b["translation"] if extra is None else "\n".join(extra)
+        text = unwrap(b["translation"]) if extra is None else "\n".join(extra)
         if extra is None:
             draw.rectangle([x0 - 1, y0 - 1, x1 + 1, y1 + 1], fill=bg)
         if not text.strip():

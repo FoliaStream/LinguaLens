@@ -68,6 +68,8 @@ def get_font(kind: str) -> FontFile:
             p = Path.cwd() / p
         if p.exists():
             return FontFile(kind, str(p), index, p.read_bytes())
+    if kind == "latin":                                       # the Chinese fallback has no Vietnamese letters
+        raise RuntimeError("No font for Vietnamese was found. Put DejaVuSans.ttf in the assets/fonts folder.")
     return FontFile(kind, None, 0, pymupdf.Font("cjk").buffer)
 
 
