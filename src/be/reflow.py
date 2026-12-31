@@ -88,8 +88,10 @@ def real_boxes(mask, rough):
     lh = float(np.median(heights)) if heights else 20.0
     mine = [[] for _ in rough]
     for x0, y0, x1, y1 in found:
+        if x0 <= mask.shape[1] * 0.015 or x1 >= mask.shape[1] * 0.985:
+            continue                                           # scan shadow at the edge of the page
         if y1 - y0 > 3 * lh:
-            continue                                           # a drawing or a logo, not a line of text
+            continue                                           # a drawing, or lines that touch: see below
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         best = None
         for i, (a0, b0, a1, b1) in enumerate(rough):
@@ -103,9 +105,12 @@ def real_boxes(mask, rough):
         if not got:
             result.append((box, lh))
             continue
+        area = (min(g[0] for g in got), min(g[1] for g in got), max(g[2] for g in got), max(g[3] for g in got))
+        # never trust an area much smaller than the AI's box (touching lines): then the whole box is erased too
+        if area[3] - area[1] < 0.8 * (box[3] - box[1]) or area[2] - area[0] < 0.8 * (box[2] - box[0]):
+            area = (min(area[0], box[0]), min(area[1], box[1]), max(area[2], box[2]), max(area[3], box[3]))
         tall = [y1 - y0 for _, y0, _, y1 in got if y1 - y0 >= 10]
-        result.append(((min(g[0] for g in got), min(g[1] for g in got),
-                        max(g[2] for g in got), max(g[3] for g in got)),
+        result.append((area,
                        float(np.median(tall)) if tall else lh))
     return result
 
@@ -147,7 +152,7 @@ def keep_whole(safe, spans):
     return safe
 
 
-def layout(blocks, boxes, safe, H):
+def layout(blocks, boxes, safe, H, spans=()):
     """blocks[i] needs need[i] extra height below boxes[i] (x0, top, x1, bottom; need).
     Returns cuts {y: extra height} and the position of every new text as (y on the old page, offset within a cut)."""
     cuts, places = {}, [None] * len(blocks)
@@ -159,6 +164,9 @@ def layout(blocks, boxes, safe, H):
         y = int(min(H - 1, bottom + 1))
         while y < H - 1 and not safe[y]:
             y += 1
+        below = [t for t, _ in spans if t >= bottom - 8]
+        if below and y > min(below) and need > 0:
+            y = int(max(bottom, min(below) - 1))
         y = next((c for c in cuts if abs(c - y) <= 8), y)     # cells of one row share one cut
         offset = 0
         for j in order:                                       # text already placed above in this column, same cut
@@ -202,6 +210,9 @@ def render_picture(orig: Image.Image, blocks, target) -> Image.Image:
         if not b["apply"] or b["translation"] == b["text"]:
             continue
         x0, y0, x1, y1 = box
+        if int(b.get("lines", 1)) >= 3:                       # a paragraph: erase at least all of the AI's box
+            a0, b0, a1, b1 = image_engine._px(b["box"], W, H)
+            x0, y0, x1, y1 = min(x0, a0), min(y0, b0), max(x1, a1), max(y1, b1)
         size = max(image_engine.MIN_FONT, int(round(line_h)))
         bg = image_engine._background(arr, x0, y0, x1, y1)
         fg = image_engine._foreground(arr, x0, y0, x1, y1, bg)
@@ -223,15 +234,23 @@ def render_picture(orig: Image.Image, blocks, target) -> Image.Image:
         jobs.append((b, x0, width, top, lines, size, fg, extra is None))
         boxes.append((x0, top, x0 + width, y1, max(0, need)))
     spans = [(e[0][1], e[0][3]) for e in exact]               # all blocks, also the unchanged ones
-    cuts, places = layout(jobs, boxes, keep_whole(safe_rows(erased, ink_mask(erased)), spans), H)
+    cuts, places = layout(jobs, boxes, keep_whole(safe_rows(erased, ink_mask(erased)), spans), H, spans)
     page = stretch(erased, cuts) if cuts else erased
     draw = ImageDraw.Draw(page)
+    written = []                                              # (left, right, bottom) of the text already drawn
     for (b, x0, width, top, lines, size, fg, rewrite), place in zip(jobs, places):
         if rewrite:
             y = moved(top, {c: h for c, h in cuts.items() if c <= top})
         else:
             bottom, cut, offset = place
             y = moved(bottom, {c: h for c, h in cuts.items() if c < cut}) + offset + 2
+        y = max([y] + [e + 2 for l, r, e in written if x0 < r and l < x0 + width and e > y])
+        end = y + len(lines) * size * LINE
+        written.append((x0, x0 + width, end))
+        if end > page.height:                                 # never lose the last lines
+            taller = Image.new("RGB", (page.width, int(end) + 20), "white")
+            taller.paste(page, (0, 0))
+            page, draw = taller, ImageDraw.Draw(taller)
         for line in lines:
             w = fonts.pil_width(line, size)
             align = b.get("align", "left")

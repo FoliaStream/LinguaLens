@@ -284,14 +284,15 @@ ADD_THRESHOLD = 0.2        # a selected language that is in fewer than 20% of th
 def _values(text):
     """Numbers, dates and codes' digits in a text (a list number like "2." in front of a heading does not count)."""
     text = " ".join(re.sub(r"^\s*\d+\.\s+", "", l) for l in text.split("\n"))
-    return set(re.findall(r"\d+(?:[.,\-]\d+)*", text))
+    return {re.sub(r"[.,]", "", v) for v in re.findall(r"\d+(?:[.,\-]\d+)*", text)}
 
 
-def _protect_values(infos, texts):
+def _protect_values(infos, texts, inserts=None):
     """Deleting a language must never delete information. If a number, date or code would disappear from a piece
     of text, the whole piece stays as it is. Returns how many pieces were kept for this reason."""
     def kept(i):
-        return "\n".join(l for l in infos[i]["lines"] if l is not None)
+        added = [t for v in (inserts or {}).get(i, {}).values() for t in v]
+        return "\n".join([l for l in infos[i]["lines"] if l is not None] + added)
 
     remaining = [kept(i) for i in range(len(texts))]
     protected = 0
@@ -344,11 +345,6 @@ def plan(client, params, texts, usage, neighbours=False):
         if failed:
             notes.append(f"{failed} mixed lines could not be split safely and were left as they are.")
 
-    protected = _protect_values(infos, texts)
-    if protected:
-        notes.insert(0, f"{protected} pieces were NOT deleted because numbers, dates or codes would have been lost. "
-                        "Please edit them by hand.")
-
     # 2. languages that are selected but not in the document: the only thing that is translated
     letters = [inf for inf in infos if inf["found"]]
     coverage = {c: (sum(1 for inf in letters if c in inf["found"]) / len(letters) if letters else 0.0) for c in NAMES}
@@ -392,6 +388,34 @@ def plan(client, params, texts, usage, neighbours=False):
                             k = min(max(ins.after_line, 0), n_lines - 1)
                             inserts[item.id].setdefault(k, []).append(ins.text.strip())
                 notes += parsed.notes
+
+        # the AI sometimes skips items: ask again, one by one, only for those
+        for i in [i for i in todo if not inserts[i]]:
+            print(f"no translation came back for piece {i + 1}, asking again", flush=True)
+            try:
+                _, (parsed, response, model) = ask([i])
+                T._add_usage(usage, response)
+                for item in parsed.items:
+                    for ins in item.insertions:
+                        if item.id == i and ins.text.strip():
+                            k = min(max(ins.after_line, 0), len(infos[i]["src"]) - 1)
+                            inserts[i].setdefault(k, []).append(ins.text.strip())
+            except Exception as e:
+                print(f"retry failed: {e}", flush=True)
+
+        # never delete the original of a piece whose translation did not arrive
+        failed = [i for i in todo if not inserts[i]]
+        for i in failed:
+            infos[i]["lines"] = list(infos[i]["src"])
+        if failed:
+            notes.insert(0, f"{len(failed)} pieces could NOT be translated, so their original text was kept. "
+                            "Analyse again or type the translation in the review box.")
+
+    # nothing may be lost by deleting: checked now, so that an added translation counts as carrying the values
+    protected = _protect_values(infos, texts, inserts)
+    if protected:
+        notes.insert(0, f"{protected} pieces were NOT deleted because numbers, dates or codes would have been lost. "
+                        "Please edit them by hand.")
 
     # 3. put it together
     out = []
